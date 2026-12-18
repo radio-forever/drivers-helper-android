@@ -81,8 +81,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             val fps = if (inferenceMs > 0) 1000f / inferenceMs else 0f
                             binding.tvStats.text = String.format(
                                 Locale.US,
-                                "Время: %d мс | %.1f FPS | Знаков: %d",
-                                inferenceMs, fps, detections.size
+                                "%s | %d мс (%.1f FPS) | Знаков: %d",
+                                detector.activeBackend, inferenceMs, fps, detections.size
                             )
                             binding.overlayView.setResults(detections, bitmap.width, bitmap.height)
                         }

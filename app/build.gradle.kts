@@ -60,4 +60,7 @@ dependencies {
     // Google LiteRT (новый рантайм TFLite от Google)
     implementation("com.google.ai.edge.litert:litert:1.1.2")
 
+    implementation("com.google.ai.edge.litert:litert:1.1.2")
+    implementation("com.google.ai.edge.litert:litert-gpu:1.1.2")
+
 }

@@ -6,7 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.util.Log
 import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.CompatibilityList
+import org.tensorflow.lite.gpu.GpuDelegate
+import org.tensorflow.lite.gpu.GpuDelegateFactory
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 data class DetectionResult(
-    val bbox: RectF,          // Координаты в диапазоне [0..1] относительно исходного кадра
+    val bbox: RectF,
     val classId: Int,
     val score: Float,
     val signInfo: RoadSignInfo
@@ -29,29 +33,46 @@ class SignDetector(
     private val iouThreshold: Float = 0.45f
 ) {
     private val interpreter: Interpreter
+    private var gpuDelegate: GpuDelegate? = null
+    val activeBackend: String
+
     private val inputSize = 640
     private val numClasses = 22
     private val numAnchors = 8400
 
-    // Буфер под входной тензор Float32 NCHW: 1 * 3 * 640 * 640 * 4 байта
     private val inputBuffer: ByteBuffer = ByteBuffer
         .allocateDirect(1 * 3 * inputSize * inputSize * 4)
         .order(ByteOrder.nativeOrder())
 
+    private val floatArray = FloatArray(3 * inputSize * inputSize)
     private val intValues = IntArray(inputSize * inputSize)
+
     private val letterboxBitmap = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
     private val letterboxCanvas = Canvas(letterboxBitmap)
     private val letterboxPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    // Выходной буфер: [1][4 + 22][8400]
     private val outputArray = Array(1) { Array(4 + numClasses) { FloatArray(numAnchors) } }
 
     init {
-        val options = Interpreter.Options().apply {
-            setNumThreads(4) // Оптимально для производительных ядер Google Tensor в Pixel 6a
-            setUseXNNPACK(true)
+        val compatList = CompatibilityList()
+        val options = Interpreter.Options()
+
+        if (compatList.isDelegateSupportedOnThisDevice) {
+            val delegateOptions = compatList.bestOptionsForThisDevice.apply {
+                inferencePreference = GpuDelegateFactory.Options.INFERENCE_PREFERENCE_SUSTAINED_SPEED
+                isPrecisionLossAllowed = true // Включаем быстрый FP16 на GPU Mali-G78
+            }
+            gpuDelegate = GpuDelegate(delegateOptions)
+            options.addDelegate(gpuDelegate)
+            activeBackend = "GPU (Mali-G78)"
+        } else {
+            options.setNumThreads(4)
+            options.setUseXNNPACK(true)
+            activeBackend = "CPU (XNNPACK)"
         }
+
         interpreter = Interpreter(loadModelFile(context, modelAssetName), options)
+        Log.i("SignDetector", "Активный ускоритель: $activeBackend")
     }
 
     private fun loadModelFile(context: Context, assetName: String): MappedByteBuffer {
@@ -69,7 +90,6 @@ class SignDetector(
     fun detect(bitmap: Bitmap): Pair<List<DetectionResult>, Long> {
         val startTime = System.currentTimeMillis()
 
-        // 1. Letterbox-ресайз до 640x640 с сохранением пропорций (серые поля 114,114,114)
         val srcW = bitmap.width
         val srcH = bitmap.height
         val scale = min(inputSize.toFloat() / srcW, inputSize.toFloat() / srcH)
@@ -82,23 +102,24 @@ class SignDetector(
         val destRect = RectF(padX, padY, padX + newW, padY + newH)
         letterboxCanvas.drawBitmap(bitmap, null, destRect, letterboxPaint)
 
-        // 2. Упаковка в NCHW (сначала весь канал R, затем G, затем B) и нормализация [0..1]
+        // Быстрая упаковка NCHW в FloatArray
         letterboxBitmap.getPixels(intValues, 0, inputSize, 0, 0, inputSize, inputSize)
-        inputBuffer.rewind()
-        val floatBuffer = inputBuffer.asFloatBuffer()
         val channelSize = inputSize * inputSize
+        val inv255 = 1.0f / 255.0f
 
         for (i in 0 until channelSize) {
             val px = intValues[i]
-            floatBuffer.put(i, ((px shr 16) and 0xFF) / 255.0f)                 // R
-            floatBuffer.put(channelSize + i, ((px shr 8) and 0xFF) / 255.0f)    // G
-            floatBuffer.put(channelSize * 2 + i, (px and 0xFF) / 255.0f)        // B
+            floatArray[i] = ((px shr 16) and 0xFF) * inv255
+            floatArray[channelSize + i] = ((px shr 8) and 0xFF) * inv255
+            floatArray[channelSize * 2 + i] = (px and 0xFF) * inv255
         }
 
-        // 3. Запуск нейросети
+        inputBuffer.rewind()
+        inputBuffer.asFloatBuffer().put(floatArray)
+
+        // Инференс
         interpreter.run(inputBuffer, outputArray)
 
-        // 4. Парсинг выходного тензора [1][26][8400]
         val raw = outputArray[0]
         val candidates = ArrayList<DetectionResult>()
 
@@ -114,7 +135,6 @@ class SignDetector(
             }
 
             if (maxScore >= confThreshold && bestClass >= 0) {
-                // Координаты в YOLOv8 TFLite могут быть нормализованы [0..1] или в пикселях [0..640]
                 var cx = raw[0][a]
                 var cy = raw[1][a]
                 var w = raw[2][a]
@@ -127,7 +147,6 @@ class SignDetector(
                     h *= inputSize
                 }
 
-                // Переводим из координат letterbox 640x640 в нормализованные [0..1] исходного кадра
                 val x1 = ((cx - w / 2f) - padX) / newW
                 val y1 = ((cy - h / 2f) - padY) / newH
                 val x2 = ((cx + w / 2f) - padX) / newW
@@ -189,5 +208,6 @@ class SignDetector(
 
     fun close() {
         interpreter.close()
+        gpuDelegate?.close()
     }
 }
