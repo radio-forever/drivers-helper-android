@@ -31,7 +31,7 @@ Android-приложение для распознавания дорожных 
    git clone https://github.com/radio-forever/drivers-helper-android.git
    ```
 2. Откройте проект в **Android Studio** (рекомендуется версия Meerkat 2024.3.1 или новее).
-3. Убедитесь, что файл модели `best_w8a32.tflite` находится в директории `app/src/main/assets/`.
+3. Убедитесь, что файл модели `best.tflite` находится в директории `app/src/main/assets/`.
 4. Подключите Android-смартфон с включённой **Отладкой по USB** и нажмите **Run (▶)**.
 
 ---
