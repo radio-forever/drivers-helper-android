@@ -28,7 +28,7 @@ data class DetectionResult(
 
 class SignDetector(
     context: Context,
-    modelAssetName: String = "best_w8a32.tflite",
+    modelAssetName: String = "best.tflite",
     private val confThreshold: Float = 0.45f,
     private val iouThreshold: Float = 0.45f
 ) {
