@@ -49,4 +49,40 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <!-- Панель регулировки порога уверенности -->
+    <LinearLayout
+        android:id="@+id/confPanel"
+        android:layout_width="280dp"
+        android:layout_height="wrap_content"
+        android:layout_margin="16dp"
+        android:background="#AA000000"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:id="@+id/tvConfValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Порог уверенности: 45%"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/sliderConf"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:stepSize="0.05"
+            android:value="0.45"
+            android:valueFrom="0.15"
+            android:valueTo="0.90"
+            app:labelBehavior="gone"
+            app:thumbColor="#00E676"
+            app:trackColorActive="#00E676"
+            app:trackColorInactive="#55FFFFFF" />
+    </LinearLayout>
+
 </androidx.constraintlayout.widget.ConstraintLayout>

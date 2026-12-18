@@ -41,7 +41,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         setContentView(binding.root)
 
         tts = TextToSpeech(this, this)
-        detector = SignDetector(this)
+
+        val prefs = getSharedPreferences("drivers_helper_prefs", MODE_PRIVATE)
+        val savedConf = prefs.getFloat("conf_threshold", 0.45f)
+
+        detector = SignDetector(this, confThreshold = savedConf)
+
+        binding.sliderConf.value = savedConf
+        binding.tvConfValue.text = "Порог уверенности: ${(savedConf * 100).toInt()}%"
+
+        binding.sliderConf.addOnChangeListener { _, value, _ ->
+            detector.confThreshold = value
+            binding.tvConfValue.text = "Порог уверенности: ${(value * 100).toInt()}%"
+            prefs.edit().putFloat("conf_threshold", value).apply()
+        }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED

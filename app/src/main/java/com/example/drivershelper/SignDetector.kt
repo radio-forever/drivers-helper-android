@@ -29,7 +29,7 @@ data class DetectionResult(
 class SignDetector(
     context: Context,
     modelAssetName: String = "best.tflite",
-    private val confThreshold: Float = 0.45f,
+    @Volatile var confThreshold: Float = 0.45f,
     private val iouThreshold: Float = 0.45f
 ) {
     private val interpreter: Interpreter
