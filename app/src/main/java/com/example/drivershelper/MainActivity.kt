@@ -21,10 +21,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var binding: ActivityMainBinding
     private lateinit var detector: SignDetector
     private val cameraExecutor = Executors.newSingleThreadExecutor()
+    private var cameraProvider: ProcessCameraProvider? = null
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    // Защита от повторов: запоминаем время последней озвучки каждого класса (в мс)
     private val lastSpokenMap = mutableMapOf<Int, Long>()
     private val speakCooldownMs = 8000L
 
@@ -75,7 +75,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
-            val cameraProvider = cameraProviderFuture.get()
+            if (isDestroyed || isFinishing) return@addListener
+
+            val provider = cameraProviderFuture.get()
+            cameraProvider = provider
 
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = binding.viewFinder.surfaceProvider
@@ -87,29 +90,37 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 .build()
                 .also { analysis ->
                     analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                        val bitmap = imageProxy.toBitmap()
-                        val (detections, inferenceMs) = detector.detect(bitmap)
+                        try {
+                            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+                            val bitmap = imageProxy.toBitmap()
+                            val (detections, inferenceMs, frameSize) = detector.detect(bitmap, rotationDegrees)
 
-                        runOnUiThread {
-                            val fps = if (inferenceMs > 0) 1000f / inferenceMs else 0f
-                            binding.tvStats.text = String.format(
-                                Locale.US,
-                                "%s | %d мс (%.1f FPS) | Знаков: %d",
-                                detector.activeBackend, inferenceMs, fps, detections.size
-                            )
-                            binding.overlayView.setResults(detections, bitmap.width, bitmap.height)
-                        }
+                            runOnUiThread {
+                                if (isDestroyed || isFinishing) return@runOnUiThread
 
-                        if (binding.switchVoice.isChecked && detections.isNotEmpty()) {
-                            announceSigns(detections)
+                                val fps = if (inferenceMs > 0) 1000f / inferenceMs else 0f
+                                binding.tvStats.text = String.format(
+                                    Locale.US,
+                                    "%s | %d мс (%.1f FPS) | Знаков: %d",
+                                    detector.activeBackend, inferenceMs, fps, detections.size
+                                )
+                                binding.overlayView.setResults(detections, frameSize.first, frameSize.second)
+
+                                if (binding.switchVoice.isChecked && detections.isNotEmpty()) {
+                                    announceSigns(detections)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        } finally {
+                            imageProxy.close()
                         }
-                        imageProxy.close()
                     }
                 }
 
             try {
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
+                provider.unbindAll()
+                provider.bindToLifecycle(
                     this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageAnalyzer
                 )
             } catch (e: Exception) {
@@ -121,7 +132,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun announceSigns(detections: List<DetectionResult>) {
         if (!ttsReady) return
         val now = System.currentTimeMillis()
-        // Выбираем самый важный знак на кадре
         val topSign = detections.minByOrNull { it.signInfo.priority.ordinal } ?: return
         val lastTime = lastSpokenMap[topSign.classId] ?: 0L
 
@@ -133,6 +143,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         super.onDestroy()
+        cameraProvider?.unbindAll()
         cameraExecutor.shutdown()
         detector.close()
         tts?.stop()
